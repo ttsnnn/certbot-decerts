@@ -1,0 +1,44 @@
+Термінал 1 — EC2 №2:
+ssh -i D:\decerts-key.pem ubuntu@EC2-2-IP
+python3 decerts_http_server.py
+
+Термінал 2 — EC2 №1:
+ssh -i D:\decerts-key.pem ubuntu@EC2-1-IP
+sed -i "s|http://.*:8080|http://EC2-2-IP:8080|g" certbot_client.py
+sudo tee /etc/nginx/sites-available/default > /dev/null << 'ENDOFFILE'
+server {
+    listen 80 default_server;
+    listen [::]:80 default_server;
+    server_name _;
+    return 301 https://$host$request_uri;
+}
+server {
+    listen 443 ssl default_server;
+    listen [::]:443 ssl default_server;
+    server_name _;
+    ssl_certificate /home/ubuntu/decert.pem;
+    ssl_certificate_key /home/ubuntu/decert.key;
+    ssl_client_certificate /home/ubuntu/ca.crt;
+    ssl_verify_client on;
+    location / {
+        proxy_pass http://EC2-2-IP:8080;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Client-DN $ssl_client_s_dn;
+        add_header X-Served-By "DeCerts-CDN-EC2-1";
+    }
+}
+ENDOFFILE
+sudo service nginx restart
+python3 certbot_client.py
+
+DuckDNS:
+Оновити IP для cdn.tetiana.duckdns.org на новий IP EC2 №1
+
+Термінал 3 — ноутбук (Browser):
+Без сертифікату (має повернути 400):
+curl.exe --ssl-no-revoke https://cdn.tetiana.duckdns.org/get_certificate/cdn.tetiana.duckdns.org
+
+З сертифікатом (має повернути DeCert):
+wsl
+curl --insecure --cert /mnt/d/client.crt --key /mnt/d/client.key https://cdn.tetiana.duckdns.org/get_certificate/cdn.tetiana.duckdns.org
